@@ -169,6 +169,22 @@ First choose an example image and run the detector with debug=1 to generate the 
 If the border of your tag is not being detected as a quadrilateral, decrease quad_decimate (all the way to 1 if necessary).
 If the border of the tag is detected then experiment with changing decode_sharpening.
 
+### Measuring speed and accuracy.
+`apriltag_bench` (built with the examples) times the detector on a fixed set of generated scenes: no tag, few or many tags, tiny tags, uniform or cluttered backgrounds, low contrast, blur, noise levels from 0 to 40 gray levels, VGA to 4K, and all 9 AprilTag families. It also reports how many tags are found, false positives and the corner error. The scenes are generated deterministically and checked against reference hashes, so results from different builds or machines are comparable.
+```
+apriltag_bench                   # all scenes
+apriltag_bench -s 4k -x 1 -t 4   # scenes matching "4k", with other detector settings
+apriltag_bench -v                # per-stage times
+apriltag_bench my_image.jpg      # your own images
+apriltag_bench -s 16h5 --draw    # also draw the detections (false positives in red, missed tags in yellow)
+```
+Pass `-o dir` to also write the rendered `.pgm` scenes and their ground truth (`<scene>.txt`) so that they can be looked at.
+To evaluate a change, save the results with the build before it, then compare them with the build after it. The comparison shows the speedup on each scene and whether the detections are identical:
+```
+apriltag_bench -r 3 --save before.txt      # build without the change
+apriltag_bench -r 3 --compare before.txt   # build with the change
+```
+
 ## Pose Estimation.
 We provide a method for computing the pose of the tag as follows (alternately use OpenCv's Pnp solver with SOLVEPNP_IPPE_SQUARE). You will need to include the apriltag_pose.h header file and then call the estimate_tag_pose function as follows:
 

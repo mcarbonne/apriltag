@@ -209,6 +209,14 @@ if (BUILD_EXAMPLES)
     add_executable(apriltag_demo example/apriltag_demo.c)
     target_link_libraries(apriltag_demo ${PROJECT_NAME})
 
+    # apriltag_bench: reproducible benchmark on generated scenes
+    add_executable(apriltag_bench example/apriltag_bench.c)
+    target_link_libraries(apriltag_bench ${PROJECT_NAME})
+    if(CMAKE_COMPILER_IS_GNUCC OR (CMAKE_C_COMPILER_ID MATCHES "Clang" AND NOT MSVC))
+        # the scene generator must give bit-identical images on all platforms
+        target_compile_options(apriltag_bench PRIVATE -ffp-contract=off)
+    endif()
+
     # opencv_demo
     set(_OpenCV_REQUIRED_COMPONENTS core imgproc videoio highgui)
     find_package(OpenCV COMPONENTS ${_OpenCV_REQUIRED_COMPONENTS} QUIET CONFIG)

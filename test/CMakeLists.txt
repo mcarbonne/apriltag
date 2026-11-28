@@ -49,3 +49,8 @@ endif()
 
 add_test(NAME test_quick_decode COMMAND test_quick_decode)
 
+
+# The benchmark scenes must be bit-identical on every platform
+if(TARGET apriltag_bench)
+    add_test(NAME test_bench_scenes COMMAND $<TARGET_FILE:apriltag_bench> --check)
+endif()
