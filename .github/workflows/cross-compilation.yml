@@ -2,7 +2,7 @@ name: Cross compilation
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "master", "beta" ]
     paths-ignore:
       - "README.md"
   pull_request:
