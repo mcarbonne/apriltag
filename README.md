@@ -170,7 +170,7 @@ If the border of your tag is not being detected as a quadrilateral, decrease qua
 If the border of the tag is detected then experiment with changing decode_sharpening.
 
 ### Measuring speed and accuracy.
-`apriltag_bench` (built with the examples) times the detector on a fixed set of generated scenes: no tag, few or many tags, tiny tags, uniform or cluttered backgrounds, low contrast, blur, noise levels from 0 to 40 gray levels, VGA to 4K, and all 9 AprilTag families. It also reports how many tags are found, false positives and the corner error. The scenes are generated deterministically and checked against reference hashes, so results from different builds or machines are comparable.
+`apriltag_bench` (in `test/`, built with `-DBUILD_TESTING=ON`) times the detector on a fixed set of generated scenes: no tag, few or many tags, tiny tags, uniform or cluttered backgrounds, low contrast, blur, noise levels from 0 to 40 gray levels, VGA to 4K, and all 9 AprilTag families. It also reports how many tags are found, false positives and the corner error. The scenes are generated deterministically and checked against reference hashes, so results from different builds or machines are comparable.
 ```
 apriltag_bench                   # all scenes
 apriltag_bench -s 4k -x 1 -t 4   # scenes matching "4k", with other detector settings
@@ -183,6 +183,10 @@ To evaluate a change, save the results with the build before it, then compare th
 ```
 apriltag_bench -r 3 --save before.txt      # build without the change
 apriltag_bench -r 3 --compare before.txt   # build with the change
+```
+The `test_bench_detections` test checks that the detections on these scenes still match the reference in `test/data/apriltag_bench_reference.txt`: same tags, same hamming distance, and corners within 0.001 px (floating point results differ slightly between compilers and CPUs). If a change is meant to modify the detections, check the differences with `apriltag_bench --verify test/data/apriltag_bench_reference.txt`, then regenerate the reference and commit it with the change:
+```
+apriltag_bench -i 1 -T 0 --save test/data/apriltag_bench_reference.txt
 ```
 
 ## Pose Estimation.

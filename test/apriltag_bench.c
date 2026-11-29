@@ -29,6 +29,15 @@
  *
  *   apriltag_bench -r 3 --save before.txt       with the first build
  *   apriltag_bench -r 3 --compare before.txt    with the second build
+ *
+ * --verify checks the detections against reference results (the
+ * "test_bench_detections" test uses test/data/apriltag_bench_reference.txt),
+ * with the detector settings stored in the file. Corners may move by up to
+ * --tolerance pixels (floating point differs slightly between compilers and
+ * CPUs); any other difference (missed or new tag, hamming) is an error. To
+ * regenerate the reference after an intended change of the detections:
+ *
+ *   apriltag_bench -i 1 -T 0 --save test/data/apriltag_bench_reference.txt
  */
 
 #if !defined(_WIN32) && !defined(__APPLE__) && !defined(_POSIX_C_SOURCE)
@@ -243,13 +252,13 @@ static void apply_h(const double H[9], double x, double y, double *u, double *v)
 }
 
 enum { PAT_SOLID, PAT_CHECKER, PAT_TAG };
-#define TRANSPARENT 128
+#define PIX_TRANSPARENT 128
 
 typedef struct {
     int kind;
     int v0, v1;               // gray levels (solid: v0; checker and tag: dark v0, light v1)
     int ncells;               // checker
-    const image_u8_t *tag;    // tag image (0 black, 255 white, TRANSPARENT), see tag_image()
+    const image_u8_t *tag;    // tag image (0 black, 255 white, PIX_TRANSPARENT), see tag_image()
     double ext;               // the pattern covers [-ext, 1+ext]^2 of the unit square
 } pattern_t;
 
@@ -265,7 +274,7 @@ static int pattern_value(const pattern_t *pat, double u, double v)
             ix = ix < 0 ? 0 : ix >= n ? n - 1 : ix;
             iy = iy < 0 ? 0 : iy >= n ? n - 1 : iy;
             uint8_t c = pat->tag->buf[iy*pat->tag->stride + ix];
-            return c == TRANSPARENT ? -1 : c ? pat->v1 : pat->v0;
+            return c == PIX_TRANSPARENT ? -1 : c ? pat->v1 : pat->v0;
         }
         default:
             return pat->v0;
@@ -435,7 +444,7 @@ static void box_blur(image_u8_t *im, int rad)
 // Render scene sc. Returns the image; the ground truth goes to gt (count in *ngt).
 // Image of a tag, one pixel per cell. Cells that are neither data bits nor
 // inside the square just outside the border (e.g. the corners of the
-// tagCircle families) are TRANSPARENT: the background shows through.
+// tagCircle families) are PIX_TRANSPARENT: the background shows through.
 static image_u8_t *tag_image(apriltag_family_t *tf, uint32_t id)
 {
     image_u8_t *im = apriltag_to_image(tf, id);
@@ -446,7 +455,7 @@ static image_u8_t *tag_image(apriltag_family_t *tf, uint32_t id)
     for (int y = 0; y < n; y++)
         for (int x = 0; x < n; x++)
             if (!data[y*n + x] && (x < start - 1 || x > n - start || y < start - 1 || y > n - start))
-                im->buf[y*im->stride + x] = TRANSPARENT;
+                im->buf[y*im->stride + x] = PIX_TRANSPARENT;
     free(data);
     return im;
 }
@@ -834,8 +843,9 @@ static int results_load(results_t *rs, const char *path)
 }
 
 // Compare the detections of one image in two runs. Detections are paired by
-// id when their corners are within 4 px. Returns 1 if they are identical.
-static int compare_dets(const result_t *a, const result_t *b, int *lost, int *gained,
+// id when their corners are within 4 px. Returns 1 if they are identical, up
+// to a corner shift of eps pixels.
+static int compare_dets(const result_t *a, const result_t *b, double eps, int *lost, int *gained,
                         int *hamming_diff, double *max_shift)
 {
     char *used = calloc((size_t) a->ndets + 1, 1);
@@ -873,7 +883,7 @@ static int compare_dets(const result_t *a, const result_t *b, int *lost, int *ga
             *hamming_diff = 1;
             identical = 0;
         }
-        if (best_shift > 0)
+        if (best_shift > eps)
             identical = 0;
         *max_shift = best_shift > *max_shift ? best_shift : *max_shift;
     }
@@ -881,6 +891,54 @@ static int compare_dets(const result_t *a, const result_t *b, int *lost, int *ga
         *lost += !used[i];
     free(used);
     return identical;
+}
+
+// Check this run against reference results (--verify). Returns the number of
+// images that differ, are missing from either side, or were not rendered
+// identically.
+static int verify_results(const results_t *ref, const results_t *run, const char *path, double eps)
+{
+    printf("\nverification against %s (corner tolerance %g px)\n", path, eps);
+    int nbad = 0;
+    double max_shift = 0;
+    for (int j = 0; j < run->n; j++) {
+        const result_t *b = &run->r[j], *a = NULL;
+        for (int i = 0; i < ref->n && !a; i++)
+            if (!strcmp(ref->r[i].name, b->name))
+                a = &ref->r[i];
+        if (!a) {
+            printf("%-26s not in the reference\n", b->name);
+            nbad++;
+            continue;
+        }
+        if (!b->hash_ok) {
+            printf("%-26s scene not rendered identically to its reference hash\n", b->name);
+            nbad++;
+            continue;
+        }
+        int lost, gained, hamming_diff;
+        double shift;
+        if (!compare_dets(a, b, eps, &lost, &gained, &hamming_diff, &shift)) {
+            printf("%-26s differs: max shift %.6f px%s, %d lost, %d new\n", b->name, shift,
+                   hamming_diff ? ", hamming" : "", lost, gained);
+            nbad++;
+        }
+        max_shift = shift > max_shift ? shift : max_shift;
+    }
+    for (int i = 0; i < ref->n; i++) {
+        int found = 0;
+        for (int j = 0; j < run->n && !found; j++)
+            found = !strcmp(ref->r[i].name, run->r[j].name);
+        if (!found) {
+            printf("%-26s in the reference but not run\n", ref->r[i].name);
+            nbad++;
+        }
+    }
+    if (nbad)
+        printf("FAILED: %d image(s) differ from the reference\n", nbad);
+    else
+        printf("OK: %d image(s) match the reference (max corner shift %.6f px)\n", run->n, max_shift);
+    return nbad;
 }
 
 // Print the comparison of a saved run (before) with this run (after).
@@ -938,7 +996,7 @@ static void print_comparison(const results_t *before, const results_t *after, co
         }
         int lost, gained, hamming_diff;
         double shift;
-        if (compare_dets(a, b, &lost, &gained, &hamming_diff, &shift)) {
+        if (compare_dets(a, b, 0, &lost, &gained, &hamming_diff, &shift)) {
             snprintf(status, sizeof(status), "identical");
         } else {
             ndiff++;
@@ -1153,6 +1211,8 @@ int main(int argc, char *argv[])
     getopt_add_bool(getopt, '\0', "draw", 0, "Also write <image>_detections.ppm/.txt (green: correct, red: false positive, yellow: missed)");
     getopt_add_string(getopt, '\0', "save", "", "Save the results (times, detections) to this file");
     getopt_add_string(getopt, '\0', "compare", "", "Compare with results saved by another build (--save)");
+    getopt_add_string(getopt, '\0', "verify", "", "Check the detections against reference results (--save), with their detector settings; exit 1 if they differ");
+    getopt_add_double(getopt, '\0', "tolerance", "0.001", "Corner shift (pixels) allowed by --verify");
 
     if (!getopt_parse(getopt, argc, argv, 1)) {
         printf("Usage: %s [options] [images...]\n", argv[0]);
@@ -1205,8 +1265,30 @@ int main(int argc, char *argv[])
 
     // read the results to compare with first, before writing anything
     const char *compare_path = getopt_get_string(getopt, "compare");
+    const char *verify_path = getopt_get_string(getopt, "verify");
+    double tolerance = getopt_get_double(getopt, "tolerance");
+    if (compare_path[0] && verify_path[0]) {
+        fprintf(stderr, "--compare and --verify cannot be used together\n");
+        goto cleanup;
+    }
+    if (tolerance < 0) {
+        fprintf(stderr, "invalid --tolerance: must be >= 0\n");
+        goto cleanup;
+    }
     if (compare_path[0] && results_load(&before, compare_path))
         goto cleanup;
+    if (verify_path[0]) {
+        if (results_load(&before, verify_path))
+            goto cleanup;
+        // detect with the settings of the reference, once per image (no timing)
+        res.nthreads = before.nthreads;
+        res.decimate = before.decimate;
+        res.blur = before.blur;
+        res.refine_edges = before.refine_edges;
+        min_iters = 1;
+        min_time = 0;
+        rounds = 1;
+    }
 
     const int use_scenes = zarray_size(inputs) == 0;
     const int draw = getopt_get_bool(getopt, "draw");
@@ -1392,6 +1474,8 @@ int main(int argc, char *argv[])
     if (compare_path[0])
         print_comparison(&before, &res, compare_path);
     rc = 0;
+    if (verify_path[0] && verify_results(&before, &res, verify_path, tolerance))
+        rc = 1;
 
 cleanup:
     for (int i = 0; i < nitems; i++) {
