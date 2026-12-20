@@ -491,14 +491,17 @@ image_u8_t *image_u8_decimate(image_u8_t *im, float ffactor)
     int swidth = 1 + (width - 1)/factor;
     int sheight = 1 + (height - 1)/factor;
     image_u8_t *decim = image_u8_create(swidth, sheight);
-    int sy = 0;
-    for (int y = 0; y < height; y += factor) {
-        int sx = 0;
-        for (int x = 0; x < width; x += factor) {
-            decim->buf[sy*decim->stride + sx] = im->buf[y*im->stride + x];
-            sx++;
+    for (int sy = 0; sy < sheight; sy++) {
+        const uint8_t *src = &im->buf[sy*factor*im->stride];
+        uint8_t *dst = &decim->buf[sy*decim->stride];
+        if (factor == 2) {
+            // constant stride: lets the compiler vectorize this loop
+            for (int sx = 0; sx < swidth; sx++)
+                dst[sx] = src[2*sx];
+        } else {
+            for (int sx = 0; sx < swidth; sx++)
+                dst[sx] = src[sx*factor];
         }
-        sy++;
     }
     return decim;
 }
