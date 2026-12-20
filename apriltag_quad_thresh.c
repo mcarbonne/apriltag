@@ -1645,7 +1645,7 @@ zarray_t* do_gradient_clusters(image_u8_t* threshim, int ts, int y0, int y1, int
                         }                                                   \
                                                                             \
                         struct pt p = { .x = 2*x + dx, .y = 2*y + dy, .gx = dx*((int) v1-v0), .gy = dy*((int) v1-v0)}; \
-                        zarray_add(entry->cluster, &p);                     \
+                        zarray_add_sized(entry->cluster, &p, sizeof(struct pt)); \
                         connected = true;                                   \
                     }                                                   \
                 }                                                       \

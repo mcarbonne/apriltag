@@ -188,6 +188,23 @@ static inline void zarray_add(zarray_t *za, const void *p)
 }
 
 /**
+ * Same as zarray_add(), for callers that know the size of the elements at
+ * compile time ('el_sz' must be the element size the array was created
+ * with). The compiler can then inline the copy instead of calling memcpy().
+ */
+static inline void zarray_add_sized(zarray_t *za, const void *p, size_t el_sz)
+{
+    assert(za != NULL);
+    assert(p != NULL);
+    assert(za->el_sz == el_sz);
+
+    zarray_ensure_capacity(za, za->size + 1);
+
+    memcpy(&za->data[za->size*el_sz], p, el_sz);
+    za->size++;
+}
+
+/**
  * Retrieves the element from the supplied array located at the zero-based
  * index of 'idx' and copies its value into the variable pointed to by the pointer
  * 'p'.
